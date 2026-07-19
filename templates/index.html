@@ -697,7 +697,7 @@
   <div class="modal-backdrop" id="newAgentModal" onclick="closeModalOnBackdrop(event, 'newAgentModal')">
     <div class="modal-content card">
       <h2>Create New Agent</h2>
-      <form action="/api/agents/new" method="POST">
+      <form action="/api/agents/new" method="POST" onsubmit="return prepareVoiceSubmit('new')">
         <div class="form-group">
           <label for="new-name">Agent Name</label>
           <input type="text" id="new-name" name="name" required placeholder="e.g. Gramps">
@@ -725,13 +725,15 @@
           <label for="new-voice-provider">Voice Provider</label>
           <select id="new-voice-provider" name="voiceProvider" onchange="onVoiceProviderChange('new')">
             <option value="none">None (Text Only)</option>
+            <option value="edgetts">Edge TTS (Free / Cloud)</option>
             <option value="fishaudio">Fish Audio (Cloud)</option>
             <option value="xtts">Local XTTS (Local)</option>
           </select>
         </div>
-        <div class="form-group">
+        <div class="form-group" id="new-voice-id-group">
           <label for="new-voice-id" id="new-voice-id-label">Voice Model ID</label>
           <input type="text" id="new-voice-id" name="voiceId" placeholder="Voice Reference ID">
+          <select id="new-voice-id-select" style="display: none;" onchange="syncEdgeTtsVoice('new')"></select>
         </div>
         <div style="display: flex; gap: 12px; margin-top: 20px;">
           <button type="submit" class="btn btn-primary" style="flex: 1;">Create</button>
@@ -745,7 +747,7 @@
   <div class="modal-backdrop" id="editAgentModal" onclick="closeModalOnBackdrop(event, 'editAgentModal')">
     <div class="modal-content card">
       <h2>Edit Agent</h2>
-      <form id="editForm" method="POST">
+      <form id="editForm" method="POST" onsubmit="return prepareVoiceSubmit('edit')">
         <div class="form-group">
           <label for="edit-name">Agent Name</label>
           <input type="text" id="edit-name" name="name" required>
@@ -773,13 +775,15 @@
           <label for="edit-voice-provider">Voice Provider</label>
           <select id="edit-voice-provider" name="voiceProvider" onchange="onVoiceProviderChange('edit')">
             <option value="none">None (Text Only)</option>
+            <option value="edgetts">Edge TTS (Free / Cloud)</option>
             <option value="fishaudio">Fish Audio (Cloud)</option>
             <option value="xtts">Local XTTS (Local)</option>
           </select>
         </div>
-        <div class="form-group">
+        <div class="form-group" id="edit-voice-id-group">
           <label for="edit-voice-id" id="edit-voice-id-label">Voice Model ID</label>
           <input type="text" id="edit-voice-id" name="voiceId">
+          <select id="edit-voice-id-select" style="display: none;" onchange="syncEdgeTtsVoice('edit')"></select>
         </div>
         <div style="display: flex; gap: 12px; margin-top: 20px;">
           <button type="submit" class="btn btn-primary" style="flex: 1;">Save Changes</button>
@@ -1067,6 +1071,14 @@
       document.getElementById("editAgentModal").classList.add("active");
     }
 
+    function prepareVoiceSubmit(prefix) {
+      const provider = document.getElementById(`${prefix}-voice-provider`).value;
+      if (provider === "edgetts") {
+        syncEdgeTtsVoice(prefix);
+      }
+      return true;
+    }
+
     function closeModal(modalId) {
       document.getElementById(modalId).classList.remove("active");
     }
@@ -1091,17 +1103,93 @@
       }
     }
 
-    function onVoiceProviderChange(prefix) {
+    let edgettsVoices = null;
+
+    async function loadEdgeTtsVoices() {
+      if (edgettsVoices) return edgettsVoices;
+      const res = await fetch("/api/voices/edgetts");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to load Edge TTS voices");
+      }
+      edgettsVoices = await res.json();
+      return edgettsVoices;
+    }
+
+    function populateEdgeTtsSelect(selectEl, selectedVoice) {
+      const byLocale = {};
+      edgettsVoices.forEach(v => {
+        const locale = v.locale || "Other";
+        if (!byLocale[locale]) byLocale[locale] = [];
+        byLocale[locale].push(v);
+      });
+
+      const locales = Object.keys(byLocale).sort();
+      selectEl.innerHTML = "";
+
+      locales.forEach(locale => {
+        const group = document.createElement("optgroup");
+        group.label = locale;
+        byLocale[locale]
+          .sort((a, b) => a.friendlyName.localeCompare(b.friendlyName))
+          .forEach(v => {
+            const opt = document.createElement("option");
+            opt.value = v.shortName;
+            const gender = v.gender ? ` (${v.gender})` : "";
+            opt.textContent = `${v.friendlyName}${gender}`;
+            group.appendChild(opt);
+          });
+        selectEl.appendChild(group);
+      });
+
+      const defaultVoice = selectedVoice || "en-US-GuyNeural";
+      const hasVoice = Array.from(selectEl.options).some(o => o.value === defaultVoice);
+      selectEl.value = hasVoice ? defaultVoice : (selectEl.options[0]?.value || "");
+    }
+
+    function syncEdgeTtsVoice(prefix) {
+      const select = document.getElementById(`${prefix}-voice-id-select`);
+      const input = document.getElementById(`${prefix}-voice-id`);
+      if (select && input) {
+        input.value = select.value;
+      }
+    }
+
+    async function onVoiceProviderChange(prefix) {
       const provider = document.getElementById(`${prefix}-voice-provider`).value;
       const voiceIdInput = document.getElementById(`${prefix}-voice-id`);
+      const voiceIdSelect = document.getElementById(`${prefix}-voice-id-select`);
       const voiceIdLabel = document.getElementById(`${prefix}-voice-id-label`);
-      
+      const voiceIdGroup = document.getElementById(`${prefix}-voice-id-group`);
+
+      voiceIdInput.style.display = "none";
+      voiceIdSelect.style.display = "none";
+      voiceIdLabel.style.display = "none";
+      voiceIdGroup.style.display = "none";
+
       if (provider === "none") {
-        voiceIdInput.style.display = "none";
-        voiceIdLabel.style.display = "none";
+        return;
+      }
+
+      voiceIdGroup.style.display = "flex";
+      voiceIdLabel.style.display = "block";
+
+      if (provider === "edgetts") {
+        voiceIdLabel.innerText = "Edge TTS Voice";
+        voiceIdSelect.style.display = "block";
+        voiceIdSelect.innerHTML = `<option value="">Loading voices...</option>`;
+        try {
+          await loadEdgeTtsVoices();
+          populateEdgeTtsSelect(voiceIdSelect, voiceIdInput.value || "en-US-GuyNeural");
+          syncEdgeTtsVoice(prefix);
+        } catch (err) {
+          console.error(err);
+          voiceIdSelect.innerHTML = `<option value="">Failed to load voices</option>`;
+          alert("Could not load Edge TTS voices: " + err.message);
+        }
       } else {
+        voiceIdLabel.innerText = "Voice Model ID";
         voiceIdInput.style.display = "block";
-        voiceIdLabel.style.display = "block";
         if (provider === "fishaudio") {
           voiceIdInput.placeholder = "Fish Audio Voice Reference ID";
         } else {

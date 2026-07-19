@@ -1,10 +1,16 @@
 from flask import Flask, render_template, request, jsonify, redirect, url_for
+import asyncio
+import time
 import db
 import bot
 import os
 
 app = Flask(__name__)
 database = db.Database()
+
+_edgetts_voices_cache = None
+_edgetts_voices_cache_time = 0
+_EDGETTS_CACHE_TTL = 3600
 
 # Prepopulate default agent if database is empty
 def prepopulate_defaults():
@@ -115,6 +121,28 @@ def toggle_agent(agent_id):
             bot.start_agent(agent_id, database)
             new_status = "connecting"
         return jsonify({"status": new_status})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/api/voices/edgetts", methods=["GET"])
+def get_edgetts_voices():
+    global _edgetts_voices_cache, _edgetts_voices_cache_time
+    try:
+        now = time.time()
+        if _edgetts_voices_cache is None or (now - _edgetts_voices_cache_time) > _EDGETTS_CACHE_TTL:
+            import edge_tts
+            raw_voices = asyncio.run(edge_tts.list_voices())
+            _edgetts_voices_cache = [
+                {
+                    "shortName": v["ShortName"],
+                    "friendlyName": v.get("FriendlyName", v["ShortName"]),
+                    "gender": v.get("Gender", ""),
+                    "locale": v.get("Locale", ""),
+                }
+                for v in raw_voices
+            ]
+            _edgetts_voices_cache_time = now
+        return jsonify(_edgetts_voices_cache)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

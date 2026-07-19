@@ -3,3 +3,4 @@ PyNaCl
 Flask
 aiohttp
 python-dotenv
+edge-tts

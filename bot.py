@@ -7,6 +7,24 @@ import re
 import traceback
 from datetime import datetime
 
+from tts_timing import TtsTimer, wait_for_playback_start
+from tts_edgetts import EdgeTtsStreamSource
+
+# Voice TTS limits — synthesis time scales ~linearly with character count
+TTS_MAX_CHARS = 450
+TTS_TRUNCATION_SUFFIX = " I've posted the full details in chat."
+
+
+def build_voice_mode_instructions(max_chars=TTS_MAX_CHARS):
+    return (
+        f"\n\n[VOICE CHAT MODE — CRITICAL]:"
+        f"\nThe user is in a Discord voice channel. Your reply is spoken aloud AND posted as text."
+        f"\n- Keep the spoken part brief: 2-4 short sentences, under {max_chars} characters."
+        f"\n- Lead with the direct answer. Be conversational, not lecture-like."
+        f"\n- Put lists, code, numbers, and step-by-step detail in the same message — they are readable in text but keep the opening lines short for voice."
+        f"\n- Avoid markdown, bullet points, and code blocks in your opening sentences."
+    )
+
 # Global dictionaries to track runtime bot states
 bot_statuses = {}  # agent_id -> "offline" | "connecting" | "online" | "error"
 bot_errors = {}    # agent_id -> error message string
@@ -127,6 +145,8 @@ class DiscordBotThread(threading.Thread):
                     else:
                         lock.lock_owner = self.agent_id
                         print(f"[TurnLock] Bot {db_agent['name']} acquired lock for channel {voice_channel.id}")
+                    # Pre-connect to voice while the LLM is thinking
+                    asyncio.create_task(self._ensure_voice_connected(voice_channel))
 
                 try:
                     await message.channel.typing()
@@ -168,8 +188,20 @@ class DiscordBotThread(threading.Thread):
                     # Store user prompt in DB
                     self.db.add_memory(self.agent_id, "user", f"{author_name}: {clean_content}")
 
+                    e2e_timer = None
+                    if db_agent.get("voiceProvider") != "none":
+                        e2e_timer = TtsTimer(
+                            self.agent_id, db_agent.get("voiceProvider"), 0, label="e2e"
+                        )
+
                     # 2. Call LLM
-                    response_text = await self.call_llm_with_tools(db_agent, prompt_text, history_text)
+                    in_voice_mode = voice_channel is not None
+                    response_text = await self.call_llm_with_tools(
+                        db_agent, prompt_text, history_text, voice_mode=in_voice_mode
+                    )
+                    if e2e_timer:
+                        e2e_timer.text_len = len(response_text)
+                        e2e_timer.mark("llm_done")
                     response_text = re.sub(r'<[^>]+>', '', response_text).strip()
                     
                     # Define dynamic summary retriever
@@ -199,7 +231,7 @@ class DiscordBotThread(threading.Thread):
                     # Trigger long-term memory consolidation asynchronously (non-blocking) using the final text
                     asyncio.create_task(self.consolidate_long_term_memory_async(db_agent, clean_content, response_text, user_name=author_name))
 
-                    # 3. Clean and send text response
+                    # 3. Send text reply first, then start voice (avoids event-loop contention)
                     try:
                         await message.reply(clean_text_for_discord or response_text)
                     except discord.HTTPException as http_err:
@@ -211,31 +243,49 @@ class DiscordBotThread(threading.Thread):
                         else:
                             raise http_err
 
-                    # 4. Check if voice playback is active and user is in a voice channel (or bot is manually joined)
-                    voice_state = message.author.voice
-                    voice_client = discord.utils.get(client.voice_clients, guild=message.guild)
-                    
-                    user_voice_channel = voice_state.channel if voice_state else None
-                    bot_is_connected = voice_client and voice_client.is_connected()
+                    if e2e_timer:
+                        e2e_timer.mark("discord_reply_done")
 
-                    if db_agent.get("voiceProvider") != "none" and (user_voice_channel or bot_is_connected):
-                        target_channel = user_voice_channel or voice_client.channel
+                    # Use voice channel from mention time; re-check if user joined while LLM ran
+                    target_channel = voice_channel
+                    if not target_channel and db_agent.get("voiceProvider") != "none":
+                        voice_state = message.author.voice
+                        voice_client = discord.utils.get(client.voice_clients, guild=message.guild)
+                        user_voice_channel = voice_state.channel if voice_state else None
+                        bot_is_connected = voice_client and voice_client.is_connected()
+                        if user_voice_channel or bot_is_connected:
+                            target_channel = user_voice_channel or voice_client.channel
+
+                    if db_agent.get("voiceProvider") != "none" and target_channel:
+                        tts_text = self.prepare_text_for_tts(
+                            response_text, db_agent.get("voiceProvider")
+                        )
+                        print(f"[Voice] Starting playback in #{target_channel.name} ({db_agent.get('voiceProvider')})")
                         try:
-                            await self.play_voice_tts(db_agent, response_text, target_channel)
+                            await self.play_voice_tts(
+                                db_agent, tts_text, target_channel,
+                                e2e_timer=e2e_timer, text_prepared=True
+                            )
                         except Exception as v_err:
                             traceback.print_exc()
                             bot_errors[self.agent_id] = f"Voice error: {v_err}"
-                            await message.reply(f"⚠️ **Voice playback failed:** {v_err}")
+                            self._release_turn_lock(target_channel.id)
+                            try:
+                                await message.reply(f"⚠️ **Voice playback failed:** {v_err}")
+                            except Exception:
+                                pass
+                    elif voice_channel:
+                        print("[Voice] Skipped playback — voice channel no longer available after reply")
+                        self._release_turn_lock(voice_channel.id)
+                    elif db_agent.get("voiceProvider") != "none":
+                        print("[Voice] Skipped — join a voice channel and @mention the bot to hear audio")
 
                 except Exception as err:
                     traceback.print_exc()
                     bot_errors[self.agent_id] = str(err)
                     await message.reply(f"⚠️ **Error processing response:** {err}")
                     if voice_channel:
-                        lock = get_channel_lock(voice_channel.id)
-                        if lock.lock_owner == self.agent_id:
-                            lock.lock_owner = None
-                            print(f"[TurnLock] Released lock for channel {voice_channel.id} due to error")
+                        self._release_turn_lock(voice_channel.id)
 
         # Start connection
         try:
@@ -260,7 +310,7 @@ class DiscordBotThread(threading.Thread):
                     lines.append(f"[User]: {content}")
         return "\n".join(lines)
 
-    async def call_llm_with_tools(self, agent_data, prompt, history):
+    async def call_llm_with_tools(self, agent_data, prompt, history, voice_mode=False):
         import tools
         import re
         
@@ -359,6 +409,9 @@ class DiscordBotThread(threading.Thread):
         # Inject Fish Audio emotional tags system prompt instructions
         if agent_data.get("voiceProvider") == "fishaudio":
             system_prompt += "\n\nCRITICAL TTS MARKUP INSTRUCTION: You are connected to a Fish Audio TTS engine that supports emotional markup cues. You MUST inject descriptive emotional markers inside square brackets at the start of sentences or phrases to guide your voice tone (e.g. [happy], [excited], [sad], [whisper], [sigh], [gasp], [soft voice], [angry], [laughing nervously], [screaming], [proud]). Put them immediately before the words they apply to. Do NOT use them in every single sentence, only when expressing actual emotion. Keep tags concise and inside square brackets."
+
+        if voice_mode:
+            system_prompt += build_voice_mode_instructions()
 
         # Inject ReAct search, coding, and command execution capabilities
         system_prompt += (
@@ -468,7 +521,7 @@ class DiscordBotThread(threading.Thread):
                 
             await asyncio.sleep(0.5)
 
-    async def call_llm(self, agent_data, prompt, history):
+    async def call_llm(self, agent_data, prompt, history, voice_mode=False):
         system_prompt = agent_data.get("systemPrompt") or "You are a helpful Discord bot."
         
         # Extract the current speaker from the prompt (which is formatted as '[SpeakerName]: message')
@@ -513,6 +566,9 @@ class DiscordBotThread(threading.Thread):
         # Inject Fish Audio emotional tags system prompt instructions
         if agent_data.get("voiceProvider") == "fishaudio":
             system_prompt += "\n\nCRITICAL TTS MARKUP INSTRUCTION: You are connected to a Fish Audio TTS engine that supports emotional markup cues. You MUST inject descriptive emotional markers inside square brackets at the start of sentences or phrases to guide your voice tone (e.g. [happy], [excited], [sad], [whisper], [sigh], [gasp], [soft voice], [angry], [laughing nervously], [screaming], [proud]). Put them immediately before the words they apply to. Do NOT use them in every single sentence, only when expressing actual emotion. Keep tags concise and inside square brackets."
+
+        if voice_mode:
+            system_prompt += build_voice_mode_instructions()
 
         provider = agent_data.get("llmProvider", "openrouter")
         model = agent_data.get("llmModel")
@@ -699,64 +755,44 @@ class DiscordBotThread(threading.Thread):
         text = re.sub(r'\n+', '\n', text)
         return text.strip()
 
-    async def play_voice_tts(self, agent_data, text, voice_channel):
-        provider = agent_data.get("voiceProvider")
-        voice_id = agent_data.get("voiceId")
-        audio_data = None
+    def prepare_text_for_tts(self, text, voice_provider):
+        """Clean and cap text for voice synthesis (full text still goes to Discord chat)."""
+        cleaned = self.clean_text_for_tts(text, voice_provider)
+        if len(cleaned) <= TTS_MAX_CHARS:
+            return cleaned
 
-        cleaned_text = self.clean_text_for_tts(text, provider)
-        if not cleaned_text:
+        suffix = TTS_TRUNCATION_SUFFIX
+        budget = TTS_MAX_CHARS - len(suffix)
+        snippet = cleaned[:budget]
+
+        for sep in (". ", "! ", "? ", "\n"):
+            cut = snippet.rfind(sep)
+            if cut > budget * 0.4:
+                snippet = snippet[: cut + 1]
+                break
+        else:
+            snippet = snippet.rsplit(" ", 1)[0] if " " in snippet else snippet
+
+        result = snippet.strip() + suffix
+        print(
+            f"[Voice] TTS text capped {len(cleaned)} -> {len(result)} chars "
+            f"(limit {TTS_MAX_CHARS})"
+        )
+        return result
+
+    def _release_turn_lock(self, channel_id):
+        if not channel_id:
             return
+        lock = get_channel_lock(channel_id)
+        if lock.lock_owner == self.agent_id:
+            lock.lock_owner = None
+            print(f"[TurnLock] Bot {self.agent_id} released lock for channel {channel_id}")
 
-        if provider == "fishaudio":
-            fish_key = self.db.get_settings().get("FISHAUDIO_API_KEY")
-            if not fish_key:
-                raise Exception("Fish Audio API key is not set in Settings.")
-
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {fish_key}",
-                "model": "s2.1-pro-free"
-            }
-            body = {
-                "text": cleaned_text,
-                "reference_id": voice_id or "",
-                "format": "mp3"
-            }
-            async with aiohttp.ClientSession() as session:
-                async with session.post("https://api.fish.audio/v1/tts", headers=headers, json=body) as resp:
-                    if resp.status != 200:
-                        err_text = await resp.text()
-                        raise Exception(f"Fish Audio API error {resp.status}: {err_text}")
-                    audio_data = await resp.read()
-
-        elif provider == "xtts":
-            xtts_url = self.db.get_settings().get("XTTS_URL") or "http://localhost:5021"
-            body = {
-                "text": cleaned_text,
-                "voice": voice_id or "female.wav"
-            }
-            async with aiohttp.ClientSession() as session:
-                async with session.post(f"{xtts_url}/api/tts", json=body) as resp:
-                    if resp.status != 200:
-                        err_text = await resp.text()
-                        raise Exception(f"Local XTTS API error {resp.status}: {err_text}")
-                    audio_data = await resp.read()
-
-        if not audio_data:
-            return
-
-        # Write to temporary file
-        temp_file = f"temp_{self.agent_id}.mp3"
-        with open(temp_file, "wb") as f:
-            f.write(audio_data)
-
-        # Handle voice client channel connection
+    async def _ensure_voice_connected(self, voice_channel):
         guild = voice_channel.guild
         voice_client = discord.utils.get(self.client.voice_clients, guild=guild)
 
         if not voice_client or not voice_client.is_connected():
-            # Connect dynamically
             try:
                 voice_client = await voice_channel.connect(self_mute=False, self_deaf=False)
             except discord.ClientException:
@@ -767,60 +803,199 @@ class DiscordBotThread(threading.Thread):
                         except Exception:
                             pass
                 voice_client = await voice_channel.connect(self_mute=False, self_deaf=False)
-        else:
-            # Move if necessary
-            if voice_client.channel.id != voice_channel.id:
-                try:
-                    await voice_client.move_to(voice_channel)
-                except Exception:
-                    try:
-                        await voice_client.disconnect(force=True)
-                    except Exception:
-                        pass
-                    voice_client = await voice_channel.connect(self_mute=False, self_deaf=False)
-
-        # Acquire speaking turn dynamically (traffic control director)
-        await self.acquire_speaking_turn(voice_channel.id)
-
-        # Play audio cleanly
-        if voice_client.is_playing():
-            voice_client.stop()
-
-        def clean_temp(error):
-            # Release speaking turn
-            self.is_speaking = False
-            self.current_voice_channel_id = None
-
-            if error:
-                print(f"[Harness] Voice player completion error: {error}")
+        elif voice_client.channel.id != voice_channel.id:
             try:
-                if os.path.exists(temp_file):
-                    os.remove(temp_file)
-            except Exception as d_err:
-                print(f"[Harness] Temp file cleanup error: {d_err}")
-            
-            # --- Turn Lock Release ---
-            if voice_channel:
-                lock = get_channel_lock(voice_channel.id)
-                if lock.lock_owner == self.agent_id:
-                    lock.lock_owner = None
-                    lock.last_speaker_id = self.agent_id
-                    print(f"[TurnLock] Bot {self.agent_id} released lock for channel {voice_channel.id}")
+                await voice_client.move_to(voice_channel)
+            except Exception:
+                try:
+                    await voice_client.disconnect(force=True)
+                except Exception:
+                    pass
+                voice_client = await voice_channel.connect(self_mute=False, self_deaf=False)
 
-            # If not manually connected, disconnect after playing finishes (idle)
-            if guild.id not in self.manual_guild_connections:
-                asyncio.run_coroutine_threadsafe(voice_client.disconnect(), self.loop)
+        return voice_client
 
-            # Trigger autonomous dialogue if enabled
-            asyncio.run_coroutine_threadsafe(self.handle_post_speak_dialogue(voice_channel, cleaned_text), self.loop)
+    async def _maybe_disconnect_voice(self, voice_channel, guild_id):
+        """Disconnect only when the channel has no human listeners left."""
+        if guild_id in self.manual_guild_connections:
+            return
+
+        await asyncio.sleep(3)
+
+        channel = self.client.get_channel(voice_channel.id) if voice_channel else None
+        if channel and any(not m.bot for m in channel.members):
+            return
+
+        voice_client = discord.utils.get(self.client.voice_clients, guild=voice_channel.guild)
+        if voice_client and voice_client.is_connected() and not voice_client.is_playing():
+            try:
+                await voice_client.disconnect()
+            except Exception:
+                pass
+
+    async def play_voice_tts(self, agent_data, text, voice_channel, e2e_timer=None, text_prepared=False):
+        provider = agent_data.get("voiceProvider")
+        voice_id = agent_data.get("voiceId")
+        temp_file = f"temp_{self.agent_id}.mp3"
+
+        timer = TtsTimer(self.agent_id, provider, len(text))
+        if e2e_timer:
+            e2e_timer.mark("tts_enter")
+
+        if text_prepared:
+            cleaned_text = text
+        else:
+            cleaned_text = self.clean_text_for_tts(text, provider)
+        timer.mark("clean")
+        if not cleaned_text:
+            timer.report("skipped=empty_text")
+            self._release_turn_lock(voice_channel.id)
+            print("[Voice] Aborted — no speakable text after TTS cleanup")
+            return
+
+        print(f"[Voice] Synthesizing {len(cleaned_text)} chars via {provider}")
 
         try:
-            # play voice via FFmpeg
-            voice_client.play(discord.FFmpegPCMAudio(temp_file), after=clean_temp)
+            voice_client = await self._ensure_voice_connected(voice_channel)
+            timer.mark("voice_connect")
+            if e2e_timer:
+                e2e_timer.mark("voice_connect_done")
+
+            await self.acquire_speaking_turn(voice_channel.id)
+            timer.mark("turn_wait")
+
+            if voice_client.is_playing():
+                voice_client.stop()
+
+            stream_source = None
+            playback_mode = "file"
+
+            if provider == "edgetts":
+                import edge_tts
+                voice = voice_id or "en-US-GuyNeural"
+                print(f"[Voice] EdgeTTS streaming {len(cleaned_text)} chars (voice={voice})")
+                stream_source = EdgeTtsStreamSource(
+                    cleaned_text, voice, timer=timer, e2e_timer=e2e_timer
+                )
+                timer.mark("stream_started")
+                has_pcm = await asyncio.to_thread(stream_source.wait_for_pcm, 8.0)
+                if has_pcm and not stream_source.feed_error and stream_source.bytes_fed > 0:
+                    audio_source = stream_source
+                    playback_mode = "stream"
+                    timer.mark("stream_pcm_ready")
+                    print("[Voice] EdgeTTS stream ready — playing")
+                else:
+                    print("[EdgeTTS] Stream failed or timed out — falling back to file save")
+                    stream_source.cleanup()
+                    stream_source = None
+                    await edge_tts.Communicate(cleaned_text, voice).save(temp_file)
+                    if not os.path.exists(temp_file) or os.path.getsize(temp_file) < 100:
+                        raise Exception("EdgeTTS produced an empty audio file")
+                    timer.mark("synthesize_fallback")
+                    if e2e_timer:
+                        e2e_timer.mark("synthesize_done")
+                    audio_source = discord.FFmpegPCMAudio(temp_file)
+
+            elif provider == "fishaudio":
+                fish_key = self.db.get_settings().get("FISHAUDIO_API_KEY")
+                if not fish_key:
+                    raise Exception("Fish Audio API key is not set in Settings.")
+
+                headers = {
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {fish_key}",
+                    "model": "s2.1-pro-free"
+                }
+                body = {
+                    "text": cleaned_text,
+                    "reference_id": voice_id or "",
+                    "format": "mp3"
+                }
+                async with aiohttp.ClientSession() as session:
+                    async with session.post("https://api.fish.audio/v1/tts", headers=headers, json=body) as resp:
+                        if resp.status != 200:
+                            err_text = await resp.text()
+                            raise Exception(f"Fish Audio API error {resp.status}: {err_text}")
+                        audio_data = await resp.read()
+                with open(temp_file, "wb") as f:
+                    f.write(audio_data)
+                timer.mark("synthesize")
+                if e2e_timer:
+                    e2e_timer.mark("synthesize_done")
+                audio_source = discord.FFmpegPCMAudio(temp_file)
+
+            elif provider == "xtts":
+                xtts_url = self.db.get_settings().get("XTTS_URL") or "http://localhost:5021"
+                body = {
+                    "text": cleaned_text,
+                    "voice": voice_id or "female.wav"
+                }
+                async with aiohttp.ClientSession() as session:
+                    async with session.post(f"{xtts_url}/api/tts", json=body) as resp:
+                        if resp.status != 200:
+                            err_text = await resp.text()
+                            raise Exception(f"Local XTTS API error {resp.status}: {err_text}")
+                        audio_data = await resp.read()
+                with open(temp_file, "wb") as f:
+                    f.write(audio_data)
+                timer.mark("synthesize")
+                if e2e_timer:
+                    e2e_timer.mark("synthesize_done")
+                audio_source = discord.FFmpegPCMAudio(temp_file)
+
+            else:
+                timer.report("skipped=unknown_provider")
+                self._release_turn_lock(voice_channel.id)
+                return
+
+            guild = voice_channel.guild
+
+            def clean_temp(error):
+                self.is_speaking = False
+                self.current_voice_channel_id = None
+
+                if error:
+                    print(f"[Harness] Voice player completion error: {error}")
+                if stream_source:
+                    stream_source.cleanup()
+                try:
+                    if os.path.exists(temp_file):
+                        os.remove(temp_file)
+                except Exception as d_err:
+                    print(f"[Harness] Temp file cleanup error: {d_err}")
+
+                if voice_channel:
+                    lock = get_channel_lock(voice_channel.id)
+                    if lock.lock_owner == self.agent_id:
+                        lock.lock_owner = None
+                        lock.last_speaker_id = self.agent_id
+                        print(f"[TurnLock] Bot {self.agent_id} released lock for channel {voice_channel.id}")
+
+                asyncio.run_coroutine_threadsafe(
+                    self._maybe_disconnect_voice(voice_channel, guild.id), self.loop
+                )
+                asyncio.run_coroutine_threadsafe(
+                    self.handle_post_speak_dialogue(voice_channel, cleaned_text), self.loop
+                )
+
+            voice_client.play(audio_source, after=clean_temp)
+            timer.mark("play_called")
+            playback_ms = await wait_for_playback_start(voice_client)
+            if playback_ms is not None:
+                timer.mark("playback_start")
+                timer.report(f"mode={playback_mode} ffmpeg_buffer={playback_ms}ms")
+            else:
+                timer.report("playback_start=timeout")
+            if e2e_timer:
+                e2e_timer.mark("playback_start")
+                e2e_timer.report()
+            print("[Voice] Playback started")
+
         except Exception as play_err:
             self.is_speaking = False
             self.current_voice_channel_id = None
-            clean_temp(None)
+            self._release_turn_lock(voice_channel.id)
+            timer.report(f"error={play_err}")
             raise play_err
 
     async def handle_post_speak_dialogue(self, voice_channel, spoken_text):
@@ -950,7 +1125,9 @@ class DiscordBotThread(threading.Thread):
                     print(f"[Memory] Failed to consolidate episodic memory: {ep_err}")
 
             # Call LLM
-            response_text = await self.call_llm_with_tools(db_agent, prompt_text, history_text)
+            response_text = await self.call_llm_with_tools(
+                db_agent, prompt_text, history_text, voice_mode=True
+            )
             response_text = re.sub(r'<[^>]+>', '', response_text).strip()
 
             # Store assistant response in DB
@@ -961,7 +1138,10 @@ class DiscordBotThread(threading.Thread):
 
             # Play voice TTS
             if db_agent.get("voiceProvider") != "none":
-                await self.play_voice_tts(db_agent, response_text, voice_channel)
+                tts_text = self.prepare_text_for_tts(response_text, db_agent.get("voiceProvider"))
+                await self.play_voice_tts(
+                    db_agent, tts_text, voice_channel, text_prepared=True
+                )
         except Exception as err:
             print(f"[Harness] Error responding to autonomous dialogue: {err}")
             traceback.print_exc()
