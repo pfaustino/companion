@@ -1,0 +1,5 @@
+discord.py[voice]
+PyNaCl
+Flask
+aiohttp
+python-dotenv

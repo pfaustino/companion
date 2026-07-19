@@ -1,0 +1,1652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Companion Bot Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0b0f19;
+      --card-bg: #111827;
+      --card-border: #1f2937;
+      --accent-color: #3b82f6;
+      --accent-hover: #2563eb;
+      --text-primary: #f3f4f6;
+      --text-secondary: #9ca3af;
+      --status-online: #10b981;
+      --status-connecting: #f59e0b;
+      --status-error: #ef4444;
+      --radius-lg: 12px;
+      --radius-sm: 6px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Outfit', sans-serif;
+      background-color: var(--bg-dark);
+      color: var(--text-primary);
+      padding: 40px 20px;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      gap: 32px;
+    }
+
+    @media (max-width: 1024px) {
+      .container {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    header {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+    }
+
+    h2 {
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--card-border);
+      padding-bottom: 10px;
+    }
+
+    .card {
+      background-color: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 18px;
+      font-size: 14px;
+      font-weight: 500;
+      border-radius: var(--radius-sm);
+      border: none;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-decoration: none;
+    }
+
+    .btn-primary {
+      background-color: var(--accent-color);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background-color: var(--accent-hover);
+    }
+
+    .btn-secondary {
+      background-color: transparent;
+      border: 1px solid var(--card-border);
+      color: var(--text-primary);
+    }
+
+    .btn-secondary:hover {
+      background-color: rgba(255, 255, 255, 0.05);
+    }
+
+    .btn-danger {
+      background-color: var(--status-error);
+      color: #fff;
+    }
+
+    .btn-danger:hover {
+      background-color: #dc2626;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    input, textarea, select {
+      background-color: rgba(0, 0, 0, 0.3);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 14px;
+      color: #fff;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.2s ease;
+    }
+
+    input:focus, textarea:focus, select:focus {
+      border-color: var(--accent-color);
+    }
+
+    /* Left Sidebar: Global Settings */
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* Right Section: Agents Grid */
+    .main-content {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .agents-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 24px;
+    }
+
+    .agent-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+    }
+
+    .agent-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 16px;
+    }
+
+    .agent-name {
+      font-size: 20px;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 20px;
+      background-color: rgba(255, 255, 255, 0.05);
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+
+    /* Status classes */
+    .status-offline-dot { background-color: var(--text-secondary); }
+    .status-online-dot { background-color: var(--status-online); }
+    .status-connecting-dot { background-color: var(--status-connecting); }
+    .status-error-dot { background-color: var(--status-error); }
+
+    .status-offline-badge { color: var(--text-secondary); background-color: rgba(156, 163, 175, 0.1); }
+    .status-online-badge { color: var(--status-online); background-color: rgba(16, 185, 129, 0.1); }
+    .status-connecting-badge { color: var(--status-connecting); background-color: rgba(245, 158, 11, 0.1); }
+    .status-error-badge { color: var(--status-error); background-color: rgba(239, 68, 68, 0.1); }
+
+    .error-banner {
+      background-color: rgba(239, 68, 68, 0.1);
+      border: 1px solid var(--status-error);
+      padding: 10px;
+      border-radius: var(--radius-sm);
+      color: #f87171;
+      font-size: 12px;
+      margin-bottom: 16px;
+      word-break: break-word;
+    }
+
+    .agent-details {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+      margin-bottom: 20px;
+    }
+
+    .detail-row {
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .detail-label {
+      color: var(--text-secondary);
+    }
+
+    .detail-val {
+      font-weight: 500;
+      color: #fff;
+    }
+
+    .system-prompt-box {
+      margin-top: 8px;
+      background-color: rgba(0, 0, 0, 0.2);
+      padding: 8px;
+      border-radius: var(--radius-sm);
+      max-height: 70px;
+      overflow-y: auto;
+      font-size: 12px;
+      color: var(--text-secondary);
+      word-break: break-word;
+    }
+
+    .voice-control-panel {
+      margin-top: 16px;
+      border-top: 1px dashed var(--card-border);
+      padding-top: 12px;
+    }
+
+    .voice-control-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+
+    .voice-control-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .voice-channel-select {
+      flex: 1;
+      min-width: 0;
+      font-size: 12px;
+      padding: 6px;
+    }
+
+    .voice-action-btn {
+      padding: 6px 12px;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .card-footer {
+      display: flex;
+      gap: 12px;
+      border-top: 1px solid var(--card-border);
+      padding-top: 16px;
+      margin-top: 12px;
+    }
+
+    .card-footer .btn {
+      flex: 1;
+    }
+
+    /* Modal Backdrop */
+    .modal-backdrop {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background-color: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(4px);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      z-index: 1000;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .modal-backdrop.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal-content {
+      width: 100%;
+      max-width: 500px;
+      transform: scale(0.95);
+      transition: transform 0.2s ease;
+    }
+
+    .modal-large {
+      max-width: 850px;
+    }
+
+    .modal-backdrop.active .modal-content {
+      transform: scale(1);
+    }
+
+    /* Tasks Crew & DAG Styling */
+    .tasks-layout {
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      gap: 20px;
+      margin-top: 10px;
+      align-items: start;
+    }
+    .task-list-container {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .task-item-card {
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      background-color: var(--card-bg);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .task-item-card:hover {
+      box-shadow: var(--shadow-sm);
+      border-color: var(--accent-color);
+    }
+    .task-item-card.active {
+      border-color: var(--accent-color);
+      background-color: rgba(59, 130, 246, 0.03);
+    }
+    .task-item-title {
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 6px;
+      color: var(--text-primary);
+    }
+    .task-item-meta {
+      font-size: 11px;
+      color: var(--text-secondary);
+      display: flex;
+      justify-content: space-between;
+      margin-top: 8px;
+    }
+    .task-dag-container {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .task-dag-node {
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      background-color: var(--card-bg);
+      position: relative;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .task-dag-node:hover {
+      transform: translateY(-1px);
+      box-shadow: var(--shadow-sm);
+    }
+    .task-dag-node.active {
+      box-shadow: 0 0 0 2px var(--accent-color);
+    }
+    .task-dag-node.status-pending {
+      border-left: 5px solid #94a3b8;
+    }
+    .task-dag-node.status-in_progress {
+      border-left: 5px solid var(--accent-color);
+      background-color: rgba(59, 130, 246, 0.05);
+    }
+    .task-dag-node.status-completed {
+      border-left: 5px solid #22c55e;
+      background-color: rgba(34, 197, 94, 0.05);
+    }
+    .task-dag-node.status-failed {
+      border-left: 5px solid #ef4444;
+      background-color: rgba(239, 68, 68, 0.05);
+    }
+    .task-dag-node-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+    .task-dag-node-title {
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .task-dag-node-desc {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .task-dag-node-deps {
+      font-size: 10px;
+      color: var(--accent-color);
+      margin-top: 6px;
+      font-weight: 600;
+    }
+    .task-log-entry {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      margin-bottom: 8px;
+    }
+    .log-thought {
+      background-color: rgba(245, 158, 11, 0.05);
+      border-left: 3px solid #f59e0b;
+      color: #b45309;
+    }
+    .log-tool_call {
+      background-color: rgba(59, 130, 246, 0.05);
+      border-left: 3px solid #3b82f6;
+      color: #1d4ed8;
+    }
+    .log-tool_result {
+      background-color: #0f172a;
+      color: #e2e8f0;
+      border-left: 3px solid #64748b;
+      white-space: pre-wrap;
+      overflow-x: auto;
+    }
+    .log-system {
+      background-color: rgba(148, 163, 184, 0.08);
+      border-left: 3px solid #94a3b8;
+      color: #475569;
+      font-weight: 600;
+    }
+    .log-completion {
+      background-color: rgba(34, 197, 94, 0.08);
+      border-left: 3px solid #22c55e;
+      color: #15803d;
+      font-weight: 600;
+    }
+    .log-error {
+      background-color: rgba(239, 68, 68, 0.08);
+      border-left: 3px solid #ef4444;
+      color: #b91c1c;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Companion Bot Dashboard</h1>
+      <button class="btn btn-primary" onclick="openNewAgentModal()">+ Create Agent</button>
+    </header>
+
+    <!-- Global Settings Sidebar -->
+    <div class="sidebar">
+      <div class="card">
+        <h2>Global Settings</h2>
+        <form action="/api/settings" method="POST">
+          <div class="form-group">
+            <label for="OPENROUTER_API_KEY">OpenRouter API Key</label>
+            <input type="password" id="OPENROUTER_API_KEY" name="OPENROUTER_API_KEY" value="{{ settings.get('OPENROUTER_API_KEY', '') }}" placeholder="sk-or-v1-...">
+          </div>
+          <div class="form-group">
+            <label for="FISHAUDIO_API_KEY">Fish Audio API Key</label>
+            <input type="password" id="FISHAUDIO_API_KEY" name="FISHAUDIO_API_KEY" value="{{ settings.get('FISHAUDIO_API_KEY', '') }}" placeholder="Enter Fish Audio Key">
+          </div>
+          <div class="form-group">
+            <label for="OLLAMA_URL">Ollama Local URL</label>
+            <input type="text" id="OLLAMA_URL" name="OLLAMA_URL" value="{{ settings.get('OLLAMA_URL', 'http://localhost:11434') }}">
+          </div>
+          <div class="form-group">
+            <label for="XTTS_URL">Local XTTS URL</label>
+            <input type="text" id="XTTS_URL" name="XTTS_URL" value="{{ settings.get('XTTS_URL', 'http://localhost:5021') }}">
+          </div>
+          <div class="form-group">
+            <label for="AUTONOMOUS_DIALOGUE">Autonomous Bot Conversations</label>
+            <select id="AUTONOMOUS_DIALOGUE" name="AUTONOMOUS_DIALOGUE">
+              <option value="false" {% if settings.get('AUTONOMOUS_DIALOGUE') == 'false' %}selected{% endif %}>Disabled</option>
+              <option value="true" {% if settings.get('AUTONOMOUS_DIALOGUE') == 'true' %}selected{% endif %}>Enabled (Bots converse in same channel)</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width: 100%;">Save Settings</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Main Content: Agents & Tasks -->
+    <div class="main-content">
+      <div style="display: flex; gap: 12px; margin-bottom: 20px; border-bottom: 1px solid var(--card-border); padding-bottom: 12px;">
+        <button class="btn" id="tab-btn-agents" onclick="switchMainTab('agents')" style="background-color: var(--accent-color); color: #fff; font-weight: 600;">Companion Agents</button>
+        <button class="btn" id="tab-btn-tasks" onclick="switchMainTab('tasks')" style="background-color: transparent; border: 1px solid var(--card-border); color: var(--text-primary); font-weight: 600;">Tasks Crew (DAG)</button>
+      </div>
+
+      <div id="tab-content-agents">
+        <div class="agents-grid">
+        {% for agent in agents %}
+        <div class="card agent-card" id="card-{{ agent.id }}">
+          <div>
+            <div class="agent-header">
+              <span class="agent-name">{{ agent.name }}</span>
+              <span class="status-badge status-{{ agent.status }}-badge" id="badge-{{ agent.id }}">
+                <span class="status-dot status-{{ agent.status }}-dot" id="dot-{{ agent.id }}"></span>
+                <span id="text-{{ agent.id }}">{{ agent.status.upper() }}</span>
+              </span>
+            </div>
+
+            <!-- Error Banner -->
+            <div class="error-banner" id="err-{{ agent.id }}" style="{% if not agent.error %}display: none;{% endif %}">
+              <strong>⚠️ Error:</strong> <span id="err-text-{{ agent.id }}">{{ agent.error or "" }}</span>
+            </div>
+
+            <!-- Details -->
+            <div class="agent-details">
+              <div class="detail-row">
+                <span class="detail-label">LLM Engine:</span>
+                <span class="detail-val">{{ agent.llmProvider.upper() }} ({{ agent.llmModel }})</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Voice Engine:</span>
+                <span class="detail-val">{{ agent.voiceProvider.upper() }}</span>
+              </div>
+              {% if agent.systemPrompt %}
+              <div style="margin-top: 8px;">
+                <span class="detail-label">System Prompt:</span>
+                <div class="system-prompt-box">{{ agent.systemPrompt }}</div>
+              </div>
+              {% endif %}
+            </div>
+          </div>
+
+          <!-- Dynamic Voice Control Panel -->
+          <div class="voice-control-panel" id="voice-panel-{{ agent.id }}" style="display: none;">
+            <div class="voice-control-title">Voice Channel Control:</div>
+            <div class="voice-control-row" id="voice-row-{{ agent.id }}">
+              <!-- Loaded dynamically via status endpoint -->
+            </div>
+          </div>
+
+          <!-- Actions -->
+          <div class="card-footer">
+            <button class="btn" id="btn-toggle-{{ agent.id }}" onclick="toggleAgent('{{ agent.id }}')" 
+                    style="{% if agent.status == 'online' %}background-color: #ef4444; color: #fff;{% else %}background-color: var(--accent-color); color: #fff;{% endif %}">
+              {% if agent.status == 'online' %}Stop Bot{% elif agent.status == 'connecting' %}Connecting...{% else %}Start Bot{% endif %}
+            </button>
+            <button class="btn btn-secondary" 
+                    onclick="openEditAgentModal(this)"
+                    data-id="{{ agent.id }}"
+                    data-name="{{ agent.name }}"
+                    data-prompt="{{ agent.systemPrompt or '' }}"
+                    data-llm-provider="{{ agent.llmProvider }}"
+                    data-llm-model="{{ agent.llmModel }}"
+                    data-voice-provider="{{ agent.voiceProvider }}"
+                    data-voice-id="{{ agent.voiceId or '' }}"
+                    data-has-token="{% if agent.discordToken %}true{% else %}false{% endif %}">
+              Edit
+            </button>
+            <button class="btn btn-secondary" onclick="openMemoryDashboard('{{ agent.id }}', '{{ agent.name }}')">
+              Memory
+            </button>
+            <form action="/api/agents/{{ agent.id }}/delete" method="POST" style="margin: 0;" onsubmit="return confirm('Delete this agent?');">
+              <button type="submit" class="btn btn-danger" style="width: 100%;">Delete</button>
+            </form>
+          </div>
+        </div>
+        {% endfor %}
+        </div>
+      </div>
+
+      <!-- Tab 2: Task Orchestration (DAG) -->
+      <div id="tab-content-tasks" style="display: none;">
+        <div class="tasks-layout">
+          <!-- Left Column: Create & List Tasks -->
+          <div class="task-list-column">
+            <div class="card" style="margin-bottom: 20px;">
+              <h2 style="margin-bottom: 15px;">Launch Task DAG</h2>
+              <div class="form-group">
+                <label for="task-title">Goal / Task Title</label>
+                <input type="text" id="task-title" placeholder="e.g. Build a landing page">
+              </div>
+              <div class="form-group">
+                <label for="task-desc">Task Description & Instructions</label>
+                <textarea id="task-desc" rows="4" placeholder="Detail what needs to be researched, designed, coded, or verified..."></textarea>
+              </div>
+              <div class="form-group">
+                <label for="task-agent">Assign Companion Agent</label>
+                <select id="task-agent">
+                  {% for agent in agents %}
+                  <option value="{{ agent.id }}">{{ agent.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <button class="btn btn-primary" onclick="launchTaskDAG()" style="width: 100%;">Create & Run DAG</button>
+            </div>
+
+            <div class="card">
+              <h2 style="margin-bottom: 15px;">Active Task DAGs</h2>
+              <div class="task-list-container" id="tasks-list-panel">
+                <!-- Dynamically populated via REST API -->
+                <div style="font-size: 13px; color: var(--text-secondary); text-align: center; padding: 20px;">No task DAGs created yet.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Visual DAG & Real-time Logs -->
+          <div class="task-detail-column card" style="min-height: 500px;">
+            <div id="task-detail-placeholder" style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--text-secondary); text-align: center; padding: 40px;">
+              <span style="font-size: 40px; margin-bottom: 15px;">📊</span>
+              <h3>Select a Task DAG</h3>
+              <p style="font-size: 13px; margin-top: 5px; max-width: 400px;">Select a running or completed task from the left list to view its visual execution DAG and step-by-step reasoning logs.</p>
+            </div>
+            
+            <div id="task-detail-content" style="display: none;">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid var(--card-border); padding-bottom: 15px; margin-bottom: 15px;">
+                <div>
+                  <h2 id="detail-task-title" style="margin: 0;">Task Goal</h2>
+                  <p id="detail-task-desc" style="font-size: 13px; color: var(--text-secondary); margin-top: 6px;">Goal description here</p>
+                </div>
+                <span class="status-badge" id="detail-task-status">PENDING</span>
+              </div>
+
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                <!-- Sub-tasks DAG visualization -->
+                <div>
+                  <h3 style="font-size: 14px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-secondary); margin-bottom: 10px;">Sub-Task DAG Graph</h3>
+                  <div class="task-dag-container" id="detail-dag-nodes">
+                    <!-- Renders DAG nodes -->
+                  </div>
+                </div>
+
+                <!-- Execution log -->
+                <div style="border-left: 1px solid var(--card-border); padding-left: 20px; display: flex; flex-direction: column;">
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                    <h3 style="font-size: 14px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-secondary); margin: 0;">Step-by-Step Execution Log</h3>
+                    <label style="font-size: 11px; display: flex; align-items: center; gap: 4px; cursor: pointer;">
+                      <input type="checkbox" id="auto-refresh-logs" checked> Auto-refresh (2s)
+                    </label>
+                  </div>
+                  <div id="detail-logs-container" style="flex: 1; max-height: 400px; overflow-y: auto; border: 1px solid var(--card-border); border-radius: var(--radius-sm); padding: 12px; background-color: var(--card-bg);">
+                    <!-- Logs populated here -->
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Agent Modal -->
+  <div class="modal-backdrop" id="newAgentModal" onclick="closeModalOnBackdrop(event, 'newAgentModal')">
+    <div class="modal-content card">
+      <h2>Create New Agent</h2>
+      <form action="/api/agents/new" method="POST">
+        <div class="form-group">
+          <label for="new-name">Agent Name</label>
+          <input type="text" id="new-name" name="name" required placeholder="e.g. Gramps">
+        </div>
+        <div class="form-group">
+          <label for="new-token">Discord Bot Token</label>
+          <input type="password" id="new-token" name="discordToken" required placeholder="Paste bot token here">
+        </div>
+        <div class="form-group">
+          <label for="new-prompt">System Prompt</label>
+          <textarea id="new-prompt" name="systemPrompt" rows="3" placeholder="Define bot behavior and personality..."></textarea>
+        </div>
+        <div class="form-group">
+          <label for="new-llm-provider">LLM Provider</label>
+          <select id="new-llm-provider" name="llmProvider" onchange="onLLMProviderChange('new')">
+            <option value="openrouter">OpenRouter (Cloud)</option>
+            <option value="ollama">Ollama (Local)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="new-llm-model">LLM Model</label>
+          <input type="text" id="new-llm-model" name="llmModel" value="google/gemini-flash-1.5">
+        </div>
+        <div class="form-group">
+          <label for="new-voice-provider">Voice Provider</label>
+          <select id="new-voice-provider" name="voiceProvider" onchange="onVoiceProviderChange('new')">
+            <option value="none">None (Text Only)</option>
+            <option value="fishaudio">Fish Audio (Cloud)</option>
+            <option value="xtts">Local XTTS (Local)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="new-voice-id" id="new-voice-id-label">Voice Model ID</label>
+          <input type="text" id="new-voice-id" name="voiceId" placeholder="Voice Reference ID">
+        </div>
+        <div style="display: flex; gap: 12px; margin-top: 20px;">
+          <button type="submit" class="btn btn-primary" style="flex: 1;">Create</button>
+          <button type="button" class="btn btn-secondary" onclick="closeModal('newAgentModal')">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Agent Modal -->
+  <div class="modal-backdrop" id="editAgentModal" onclick="closeModalOnBackdrop(event, 'editAgentModal')">
+    <div class="modal-content card">
+      <h2>Edit Agent</h2>
+      <form id="editForm" method="POST">
+        <div class="form-group">
+          <label for="edit-name">Agent Name</label>
+          <input type="text" id="edit-name" name="name" required>
+        </div>
+        <div class="form-group">
+          <label for="edit-token">Discord Bot Token</label>
+          <input type="password" id="edit-token" name="discordToken" placeholder="Leave blank to keep unchanged">
+        </div>
+        <div class="form-group">
+          <label for="edit-prompt">System Prompt</label>
+          <textarea id="edit-prompt" name="systemPrompt" rows="3"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="edit-llm-provider">LLM Provider</label>
+          <select id="edit-llm-provider" name="llmProvider" onchange="onLLMProviderChange('edit')">
+            <option value="openrouter">OpenRouter (Cloud)</option>
+            <option value="ollama">Ollama (Local)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="edit-llm-model">LLM Model</label>
+          <input type="text" id="edit-llm-model" name="llmModel">
+        </div>
+        <div class="form-group">
+          <label for="edit-voice-provider">Voice Provider</label>
+          <select id="edit-voice-provider" name="voiceProvider" onchange="onVoiceProviderChange('edit')">
+            <option value="none">None (Text Only)</option>
+            <option value="fishaudio">Fish Audio (Cloud)</option>
+            <option value="xtts">Local XTTS (Local)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="edit-voice-id" id="edit-voice-id-label">Voice Model ID</label>
+          <input type="text" id="edit-voice-id" name="voiceId">
+        </div>
+        <div style="display: flex; gap: 12px; margin-top: 20px;">
+          <button type="submit" class="btn btn-primary" style="flex: 1;">Save Changes</button>
+          <button type="button" class="btn btn-secondary" onclick="closeModal('editAgentModal')">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <!-- Memory Dashboard Modal -->
+  <div class="modal-backdrop" id="memoryDashboardModal" onclick="closeModalOnBackdrop(event, 'memoryDashboardModal')">
+    <div class="modal-content modal-large card" style="display: flex; flex-direction: column; max-height: 85vh;">
+      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--card-border); padding-bottom: 14px; margin-bottom: 16px;">
+        <h2 style="margin: 0; border: none; padding: 0;">Memory Dashboard - <span id="memory-agent-name">Agent</span></h2>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn btn-danger" onclick="clearAllMemory()" style="padding: 6px 12px; font-size: 12px;">Reset All Memory</button>
+          <button class="btn btn-secondary" onclick="closeModal('memoryDashboardModal')" style="padding: 6px 12px; font-size: 12px;">Close</button>
+        </div>
+      </div>
+
+      <!-- Tab Buttons -->
+      <div style="display: flex; gap: 8px; border-bottom: 1px solid var(--card-border); padding-bottom: 10px; margin-bottom: 16px;">
+        <button class="btn btn-secondary" id="tab-btn-short" onclick="switchMemoryTab('short')" style="flex: 1; font-weight: 600;">Short-Term Memory</button>
+        <button class="btn btn-secondary" id="tab-btn-long" onclick="switchMemoryTab('long')" style="flex: 1; font-weight: 600;">Long-Term Memory</button>
+        <button class="btn btn-secondary" id="tab-btn-episodic" onclick="switchMemoryTab('episodic')" style="flex: 1; font-weight: 600;">Episodic Memory</button>
+      </div>
+
+      <!-- Tab Content Area (Scrollable) -->
+      <div style="flex: 1; overflow-y: auto; padding-right: 4px;" id="memory-tab-content">
+        
+        <!-- Short-Term Memory Tab -->
+        <div id="memory-tab-short" class="memory-tab-pane">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <p style="font-size: 13px; color: var(--text-secondary);">Short-term memory stores the active chat log (up to last 50 messages) used as context for direct conversations.</p>
+            <button class="btn btn-danger" onclick="clearShortTermMemory()" style="padding: 6px 12px; font-size: 12px;">Clear Session</button>
+          </div>
+          <div id="stm-list" style="display: flex; flex-direction: column; gap: 8px;">
+            <!-- Rendered dynamically -->
+          </div>
+        </div>
+
+        <!-- Long-Term Memory Tab -->
+        <div id="memory-tab-long" class="memory-tab-pane" style="display: none;">
+          <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 16px;">Long-term memory holds permanent facts, attributes, and user preferences. These facts are consolidated automatically from chat, or can be added/edited manually below.</p>
+          
+          <!-- Add Fact Form -->
+          <div style="display: flex; gap: 8px; margin-bottom: 20px;">
+            <input type="text" id="new-ltm-content" placeholder="Add a new permanent fact (e.g. 'User has a dog named Buddy')" style="flex: 1; padding: 8px 12px; font-size: 13px;">
+            <button class="btn btn-primary" onclick="addLongTermMemory()" style="padding: 8px 16px; font-size: 13px; border-radius: var(--radius-sm);">Add Fact</button>
+          </div>
+
+          <div id="ltm-list" style="display: flex; flex-direction: column; gap: 10px;">
+            <!-- Rendered dynamically -->
+          </div>
+        </div>
+
+        <!-- Episodic Memory Tab -->
+        <div id="memory-tab-episodic" class="memory-tab-pane" style="display: none;">
+          <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 16px;">Episodic memory contains chronological narrative summaries of past conversation sessions (episodes) created after a period of user inactivity (10+ min).</p>
+          
+          <div id="em-list" style="display: flex; flex-direction: column; gap: 12px;">
+            <!-- Rendered dynamically -->
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Poll agent status dynamically
+    async function pollStatus() {
+      try {
+        const res = await fetch("/api/agents/status");
+        if (res.ok) {
+          const data = await res.json();
+          Object.keys(data).forEach(agentId => {
+            const botData = data[agentId];
+            updateAgentCardUI(agentId, botData);
+          });
+        }
+      } catch (err) {
+        console.error("Status polling failed:", err);
+      }
+    }
+
+    function updateAgentCardUI(agentId, botData) {
+      const { status, error, channels, currentChannelId } = botData;
+      
+      // Update badge
+      const badge = document.getElementById(`badge-${agentId}`);
+      const dot = document.getElementById(`dot-${agentId}`);
+      const text = document.getElementById(`text-${agentId}`);
+      const toggleBtn = document.getElementById(`btn-toggle-${agentId}`);
+
+      if (badge && dot && text && toggleBtn) {
+        // Clear classes
+        badge.className = `status-badge status-${status}-badge`;
+        dot.className = `status-dot status-${status}-dot`;
+        text.innerText = status.toUpperCase();
+
+        // Update button text and style
+        if (status === "online") {
+          toggleBtn.innerText = "Stop Bot";
+          toggleBtn.style.backgroundColor = "#ef4444";
+        } else if (status === "connecting") {
+          toggleBtn.innerText = "Connecting...";
+          toggleBtn.style.backgroundColor = "var(--status-connecting)";
+        } else {
+          toggleBtn.innerText = "Start Bot";
+          toggleBtn.style.backgroundColor = "var(--accent-color)";
+        }
+      }
+
+      // Update Error Banner
+      const errBanner = document.getElementById(`err-${agentId}`);
+      const errText = document.getElementById(`err-text-${agentId}`);
+      if (errBanner && errText) {
+        if (error) {
+          errText.innerText = error;
+          errBanner.style.display = "block";
+        } else {
+          errBanner.style.display = "none";
+        }
+      }
+
+      // Update Voice Controls
+      const voicePanel = document.getElementById(`voice-panel-${agentId}`);
+      const voiceRow = document.getElementById(`voice-row-${agentId}`);
+
+      if (voicePanel && voiceRow) {
+        if (status === "online") {
+          voicePanel.style.display = "block";
+          
+          if (currentChannelId) {
+            // Find current channel name
+            const activeChan = channels.find(c => c.id === currentChannelId);
+            const chanName = activeChan ? activeChan.name : "Connected";
+            const guildId = activeChan ? activeChan.guildId : "";
+            
+            voiceRow.innerHTML = `
+              <span style="font-size: 13px; color: var(--status-online); font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                🔊 ${chanName}
+              </span>
+              <button class="btn btn-danger voice-action-btn" onclick="leaveVoiceChannel('${agentId}', '${guildId}')">Leave Voice</button>
+            `;
+          } else {
+            // Render dropdown selector
+            if (channels.length > 0) {
+              const existingSelect = document.getElementById(`voice-select-${agentId}`);
+              if (existingSelect && document.activeElement === existingSelect) {
+                // Do not recreate if user is actively interacting with it
+                return;
+              }
+              const savedVal = existingSelect ? existingSelect.value : "";
+
+              let options = '<option value="">-- Choose Channel --</option>';
+              channels.forEach(c => {
+                options += `<option value="${c.id}" data-guild="${c.guildId}">[${c.guildName}] ${c.name}</option>`;
+              });
+
+              voiceRow.innerHTML = `
+                <select id="voice-select-${agentId}" class="voice-channel-select">
+                  ${options}
+                </select>
+                <button class="btn btn-primary voice-action-btn" onclick="joinVoiceChannel('${agentId}')">Join Voice</button>
+              `;
+
+              const newSelect = document.getElementById(`voice-select-${agentId}`);
+              if (newSelect && savedVal) {
+                newSelect.value = savedVal;
+              }
+            } else {
+              voiceRow.innerHTML = `<span style="font-size: 12px; color: var(--text-secondary)">No voice channels accessible.</span>`;
+            }
+          }
+        } else {
+          voicePanel.style.display = "none";
+        }
+      }
+    }
+
+    async function toggleAgent(agentId) {
+      const toggleBtn = document.getElementById(`btn-toggle-${agentId}`);
+      if (toggleBtn) {
+        toggleBtn.innerText = "Processing...";
+        toggleBtn.disabled = true;
+      }
+      try {
+        const res = await fetch(`/api/agents/${agentId}/toggle`, { method: "POST" });
+        if (res.ok) {
+          const data = await res.json();
+          pollStatus();
+        } else {
+          alert("Failed to toggle bot.");
+        }
+      } catch (e) {
+        console.error(e);
+        alert("Error contacting server");
+      } finally {
+        if (toggleBtn) toggleBtn.disabled = false;
+      }
+    }
+
+    async function joinVoiceChannel(agentId) {
+      const select = document.getElementById(`voice-select-${agentId}`);
+      if (!select || !select.value) {
+        alert("Please select a voice channel first.");
+        return;
+      }
+      const channelId = select.value;
+      const guildId = select.options[select.selectedIndex].getAttribute("data-guild");
+
+      try {
+        const res = await fetch(`/api/agents/${agentId}/voice/join`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId, channelId })
+        });
+        if (res.ok) {
+          pollStatus();
+        } else {
+          const data = await res.json();
+          alert(`Failed: ${data.error || "Unknown error"}`);
+        }
+      } catch (e) {
+        console.error(e);
+        alert("Error joining voice channel.");
+      }
+    }
+
+    async function leaveVoiceChannel(agentId, guildId) {
+      try {
+        const res = await fetch(`/api/agents/${agentId}/voice/leave`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId })
+        });
+        if (res.ok) {
+          pollStatus();
+        } else {
+          const data = await res.json();
+          alert(`Failed: ${data.error || "Unknown error"}`);
+        }
+      } catch (e) {
+        console.error(e);
+        alert("Error leaving voice channel.");
+      }
+    }
+
+    // Modal Helpers
+    function openNewAgentModal() {
+      document.getElementById("newAgentModal").classList.add("active");
+    }
+
+    function openEditAgentModal(btn) {
+      const id = btn.getAttribute("data-id");
+      const name = btn.getAttribute("data-name");
+      const prompt = btn.getAttribute("data-prompt");
+      const llmProvider = btn.getAttribute("data-llm-provider");
+      const llmModel = btn.getAttribute("data-llm-model");
+      const voiceProvider = btn.getAttribute("data-voice-provider");
+      const voiceId = btn.getAttribute("data-voice-id");
+
+      const hasToken = btn.getAttribute("data-has-token") === "true";
+
+      document.getElementById("editForm").action = `/api/agents/${id}/edit`;
+      document.getElementById("edit-name").value = name;
+      
+      const tokenInput = document.getElementById("edit-token");
+      if (hasToken) {
+        tokenInput.placeholder = "•••••••••••• (Saved)";
+      } else {
+        tokenInput.placeholder = "Paste bot token here";
+      }
+      tokenInput.value = ""; // Keep secret blank
+      
+      document.getElementById("edit-prompt").value = prompt;
+      document.getElementById("edit-llm-provider").value = llmProvider;
+      document.getElementById("edit-llm-model").value = llmModel;
+      document.getElementById("edit-voice-provider").value = voiceProvider;
+      document.getElementById("edit-voice-id").value = voiceId;
+
+      onVoiceProviderChange("edit");
+      
+      document.getElementById("editAgentModal").classList.add("active");
+    }
+
+    function closeModal(modalId) {
+      document.getElementById(modalId).classList.remove("active");
+    }
+
+    function closeModalOnBackdrop(event, modalId) {
+      if (event.target.id === modalId) {
+        closeModal(modalId);
+      }
+    }
+
+    function onLLMProviderChange(prefix) {
+      const provider = document.getElementById(`${prefix}-llm-provider`).value;
+      const modelInput = document.getElementById(`${prefix}-llm-model`);
+      const val = modelInput.value.trim();
+      
+      if (!val || val === "google/gemini-flash-1.5" || val === "llama3") {
+        if (provider === "openrouter") {
+          modelInput.value = "google/gemini-flash-1.5";
+        } else if (provider === "ollama") {
+          modelInput.value = "llama3";
+        }
+      }
+    }
+
+    function onVoiceProviderChange(prefix) {
+      const provider = document.getElementById(`${prefix}-voice-provider`).value;
+      const voiceIdInput = document.getElementById(`${prefix}-voice-id`);
+      const voiceIdLabel = document.getElementById(`${prefix}-voice-id-label`);
+      
+      if (provider === "none") {
+        voiceIdInput.style.display = "none";
+        voiceIdLabel.style.display = "none";
+      } else {
+        voiceIdInput.style.display = "block";
+        voiceIdLabel.style.display = "block";
+        if (provider === "fishaudio") {
+          voiceIdInput.placeholder = "Fish Audio Voice Reference ID";
+        } else {
+          voiceIdInput.placeholder = "Voice Filename (e.g. female.wav)";
+        }
+      }
+    }
+
+    // --- Memory Dashboard JavaScript Logic ---
+    let activeMemoryAgentId = "";
+
+    async function openMemoryDashboard(agentId, agentName) {
+      activeMemoryAgentId = agentId;
+      document.getElementById("memory-agent-name").innerText = agentName;
+      document.getElementById("memoryDashboardModal").classList.add("active");
+      
+      // Default to short-term memory tab
+      switchMemoryTab("short");
+      
+      // Fetch and display
+      await fetchAndRenderMemories();
+    }
+
+    function switchMemoryTab(tabName) {
+      // Hide all pane elements
+      const panes = document.querySelectorAll(".memory-tab-pane");
+      panes.forEach(pane => pane.style.display = "none");
+      
+      // Show selected pane
+      document.getElementById(`memory-tab-${tabName}`).style.display = "block";
+      
+      // Reset tab buttons active style
+      const tabButtons = ["short", "long", "episodic"];
+      tabButtons.forEach(tab => {
+        const btn = document.getElementById(`tab-btn-${tab}`);
+        if (tab === tabName) {
+          btn.style.backgroundColor = "var(--accent-color)";
+          btn.style.color = "#fff";
+          btn.style.border = "none";
+        } else {
+          btn.style.backgroundColor = "transparent";
+          btn.style.border = "1px solid var(--card-border)";
+          btn.style.color = "var(--text-primary)";
+        }
+      });
+    }
+
+    async function fetchAndRenderMemories() {
+      if (!activeMemoryAgentId) return;
+      
+      const stmList = document.getElementById("stm-list");
+      const ltmList = document.getElementById("ltm-list");
+      const emList = document.getElementById("em-list");
+      
+      stmList.innerHTML = `<span style="font-size: 13px; color: var(--text-secondary);">Loading short-term memory...</span>`;
+      ltmList.innerHTML = `<span style="font-size: 13px; color: var(--text-secondary);">Loading long-term memory...</span>`;
+      emList.innerHTML = `<span style="font-size: 13px; color: var(--text-secondary);">Loading episodic memory...</span>`;
+      
+      try {
+        const res = await fetch(`/api/agents/${activeMemoryAgentId}/memory`);
+        if (!res.ok) throw new Error("Failed to fetch memories.");
+        const data = await res.json();
+        
+        // 1. Render Short-Term Memory
+        if (data.shortTerm && data.shortTerm.length > 0) {
+          stmList.innerHTML = data.shortTerm.map(m => {
+            const isBot = m.role === 'assistant';
+            const speakerName = isBot ? "Companion" : "User";
+            const color = isBot ? "var(--accent-color)" : "#10b981";
+            const dateStr = m.createdAt ? m.createdAt.substring(11, 19) : ""; // Just show HH:MM:SS
+            return `
+              <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); padding: 8px 12px; border-radius: var(--radius-sm);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                  <strong style="color: ${color}; font-size: 12px;">${speakerName}</strong>
+                  <span style="font-size: 10px; color: var(--text-secondary);">${dateStr}</span>
+                </div>
+                <p style="font-size: 13px; margin: 0; white-space: pre-wrap; word-break: break-word;">${escapeHtml(m.content)}</p>
+              </div>
+            `;
+          }).join("");
+        } else {
+          stmList.innerHTML = `<span style="font-size: 13px; color: var(--text-secondary);">No active session history.</span>`;
+        }
+        
+        // 2. Render Long-Term Memory
+        if (data.longTerm && data.longTerm.length > 0) {
+          ltmList.innerHTML = data.longTerm.map(m => {
+            return `
+              <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); padding: 8px 12px; border-radius: var(--radius-sm); gap: 12px;">
+                <div id="ltm-text-${m.id}" style="font-size: 13px; flex: 1; word-break: break-word;">${escapeHtml(m.content)}</div>
+                
+                <div id="ltm-edit-container-${m.id}" style="display: none; flex: 1; gap: 8px;">
+                  <input type="text" id="ltm-input-${m.id}" value="${escapeHtml(m.content)}" style="flex: 1; padding: 6px; font-size: 13px;">
+                  <button class="btn btn-primary" onclick="saveEditLongTerm(${m.id})" style="padding: 4px 8px; font-size: 11px;">Save</button>
+                  <button class="btn btn-secondary" onclick="cancelEditLongTerm(${m.id})" style="padding: 4px 8px; font-size: 11px;">Cancel</button>
+                </div>
+                
+                <div style="display: flex; gap: 6px; flex-shrink: 0;">
+                  <button class="btn btn-secondary" id="ltm-btn-edit-${m.id}" onclick="startEditLongTerm(${m.id})" style="padding: 4px 8px; font-size: 11px;">Edit</button>
+                  <button class="btn btn-danger" onclick="deleteLongTermMemory(${m.id})" style="padding: 4px 8px; font-size: 11px; background-color: var(--status-error);">Delete</button>
+                </div>
+              </div>
+            `;
+          }).join("");
+        } else {
+          ltmList.innerHTML = `<span style="font-size: 13px; color: var(--text-secondary);">No permanent facts stored yet. Make some conversation to let the companion learn automatically, or add a fact manually!</span>`;
+        }
+        
+        // 3. Render Episodic Memory
+        if (data.episodic && data.episodic.length > 0) {
+          emList.innerHTML = data.episodic.map(m => {
+            const dateStr = m.createdAt ? m.createdAt.substring(0, 10) : "Past Episode";
+            return `
+              <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); padding: 12px; border-radius: var(--radius-sm);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                  <span style="font-size: 11px; font-weight: 700; color: var(--status-connecting); background: rgba(245,158,11,0.1); padding: 2px 8px; border-radius: 20px;">
+                    📅 ${dateStr}
+                  </span>
+                  <button class="btn btn-danger" onclick="deleteEpisodicMemory(${m.id})" style="padding: 2px 8px; font-size: 10px; background-color: var(--status-error);">Delete</button>
+                </div>
+                <p style="font-size: 13px; font-weight: 500; margin: 0 0 10px 0; color: #fff; line-height: 1.4;">${escapeHtml(m.summary)}</p>
+                <details>
+                  <summary style="cursor: pointer; color: var(--text-secondary); font-size: 11px; outline: none; user-select: none;">Show Session Log</summary>
+                  <pre style="background: rgba(0,0,0,0.3); border: 1px solid var(--card-border); padding: 8px; border-radius: var(--radius-sm); margin-top: 6px; white-space: pre-wrap; font-family: monospace; max-height: 150px; overflow-y: auto; font-size: 11px; color: var(--text-secondary);">${escapeHtml(m.content)}</pre>
+                </details>
+              </div>
+            `;
+          }).join("");
+        } else {
+          emList.innerHTML = `<span style="font-size: 13px; color: var(--text-secondary);">No past conversation episodes archived yet. Episodes are created automatically when starting a new session after being away (10+ min).</span>`;
+        }
+      } catch (err) {
+        console.error(err);
+        stmList.innerHTML = `<span style="font-size: 13px; color: var(--status-error);">Failed to load memories.</span>`;
+        ltmList.innerHTML = `<span style="font-size: 13px; color: var(--status-error);">Failed to load memories.</span>`;
+        emList.innerHTML = `<span style="font-size: 13px; color: var(--status-error);">Failed to load memories.</span>`;
+      }
+    }
+
+    async function clearShortTermMemory() {
+      if (!activeMemoryAgentId || !confirm("Are you sure you want to clear the active conversation session? This will wipe the short-term chat logs, but won't delete long-term facts or past episodes.")) {
+        return;
+      }
+      try {
+        const res = await fetch(`/api/agents/${activeMemoryAgentId}/memory/short-term/clear`, { method: "POST" });
+        if (res.ok) {
+          fetchAndRenderMemories();
+        } else {
+          alert("Failed to clear short-term memory.");
+        }
+      } catch (err) {
+        console.error(err);
+        alert("Error connecting to server.");
+      }
+    }
+
+    async function clearAllMemory() {
+      if (!activeMemoryAgentId || !confirm("Are you sure you want to RESET ALL MEMORY for this companion? This will permanently delete all short-term chat logs, long-term facts, and episodic summaries. This action cannot be undone.")) {
+        return;
+      }
+      try {
+        const res = await fetch(`/api/agents/${activeMemoryAgentId}/memory/clear-all`, { method: "POST" });
+        if (res.ok) {
+          fetchAndRenderMemories();
+        } else {
+          alert("Failed to reset memories.");
+        }
+      } catch (err) {
+        console.error(err);
+        alert("Error connecting to server.");
+      }
+    }
+
+    async function addLongTermMemory() {
+      const input = document.getElementById("new-ltm-content");
+      const content = input.value.trim();
+      if (!content || !activeMemoryAgentId) {
+        alert("Please write a fact to add.");
+        return;
+      }
+      try {
+        const res = await fetch(`/api/agents/${activeMemoryAgentId}/memory/long-term`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content })
+        });
+        if (res.ok) {
+          input.value = "";
+          fetchAndRenderMemories();
+        } else {
+          alert("Failed to add long-term memory.");
+        }
+      } catch (err) {
+        console.error(err);
+        alert("Error connecting to server.");
+      }
+    }
+
+    function startEditLongTerm(id) {
+      document.getElementById(`ltm-text-${id}`).style.display = "none";
+      document.getElementById(`ltm-btn-edit-${id}`).style.display = "none";
+      document.getElementById(`ltm-edit-container-${id}`).style.display = "flex";
+    }
+
+    function cancelEditLongTerm(id) {
+      document.getElementById(`ltm-text-${id}`).style.display = "block";
+      document.getElementById(`ltm-btn-edit-${id}`).style.display = "inline-flex";
+      document.getElementById(`ltm-edit-container-${id}`).style.display = "none";
+    }
+
+    async function saveEditLongTerm(id) {
+      const content = document.getElementById(`ltm-input-${id}`).value.trim();
+      if (!content) {
+        alert("Fact cannot be empty.");
+        return;
+      }
+      try {
+        const res = await fetch(`/api/agents/memory/long-term/${id}/edit`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content })
+        });
+        if (res.ok) {
+          fetchAndRenderMemories();
+        } else {
+          alert("Failed to save changes.");
+        }
+      } catch (err) {
+        console.error(err);
+        alert("Error connecting to server.");
+      }
+    }
+
+    async function deleteLongTermMemory(id) {
+      if (!confirm("Delete this long-term fact?")) return;
+      try {
+        const res = await fetch(`/api/agents/memory/long-term/${id}/delete`, { method: "POST" });
+        if (res.ok) {
+          fetchAndRenderMemories();
+        } else {
+          alert("Failed to delete fact.");
+        }
+      } catch (err) {
+        console.error(err);
+        alert("Error connecting to server.");
+      }
+    }
+
+    async function deleteEpisodicMemory(id) {
+      if (!confirm("Delete this conversation episode history?")) return;
+      try {
+        const res = await fetch(`/api/agents/memory/episodic/${id}/delete`, { method: "POST" });
+        if (res.ok) {
+          fetchAndRenderMemories();
+        } else {
+          alert("Failed to delete episode.");
+        }
+      } catch (err) {
+        console.error(err);
+        alert("Error connecting to server.");
+      }
+    }
+
+    function escapeHtml(str) {
+      if (!str) return "";
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    // --- Tasks Crew and DAG Orchestration Logic ---
+    let activeMainTaskId = null;
+    let activeSubTaskId = null;
+    let taskPollInterval = null;
+
+    function switchMainTab(tabName) {
+      const agentsBtn = document.getElementById("tab-btn-agents");
+      const tasksBtn = document.getElementById("tab-btn-tasks");
+      const agentsContent = document.getElementById("tab-content-agents");
+      const tasksContent = document.getElementById("tab-content-tasks");
+
+      if (tabName === "agents") {
+        agentsBtn.style.backgroundColor = "var(--accent-color)";
+        agentsBtn.style.color = "#fff";
+        agentsBtn.style.border = "none";
+        tasksBtn.style.backgroundColor = "transparent";
+        tasksBtn.style.border = "1px solid var(--card-border)";
+        tasksBtn.style.color = "var(--text-primary)";
+
+        agentsContent.style.display = "block";
+        tasksContent.style.display = "none";
+        
+        // Stop task polling
+        if (taskPollInterval) {
+          clearInterval(taskPollInterval);
+          taskPollInterval = null;
+        }
+      } else {
+        tasksBtn.style.backgroundColor = "var(--accent-color)";
+        tasksBtn.style.color = "#fff";
+        tasksBtn.style.border = "none";
+        agentsBtn.style.backgroundColor = "transparent";
+        agentsBtn.style.border = "1px solid var(--card-border)";
+        agentsBtn.style.color = "var(--text-primary)";
+
+        tasksContent.style.display = "block";
+        agentsContent.style.display = "none";
+
+        // Fetch tasks
+        loadAgentTasks();
+      }
+    }
+
+    async function loadAgentTasks() {
+      const agentId = document.getElementById("task-agent").value;
+      if (!agentId) return;
+
+      try {
+        const res = await fetch(`/api/agents/${agentId}/tasks`);
+        if (!res.ok) throw new Error("Failed to load tasks");
+        const tasks = await res.json();
+
+        const container = document.getElementById("tasks-list-panel");
+        if (tasks.length === 0) {
+          container.innerHTML = `<div style="font-size: 13px; color: var(--text-secondary); text-align: center; padding: 20px;">No task DAGs created yet.</div>`;
+          return;
+        }
+
+        container.innerHTML = tasks.map(task => {
+          const isActive = task.id === activeMainTaskId ? "active" : "";
+          const badgeClass = `status-${task.status}-badge`;
+          return `
+            <div class="task-item-card ${isActive}" onclick="selectTaskDAG(${task.id})">
+              <div class="task-item-title">${escapeHtml(task.title)}</div>
+              <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.4;">
+                ${escapeHtml(task.description.substring(0, 80))}${task.description.length > 80 ? '...' : ''}
+              </div>
+              <div class="task-item-meta">
+                <span class="status-badge ${badgeClass}">${task.status.toUpperCase()}</span>
+                <span>${task.createdAt.substring(5, 16)}</span>
+              </div>
+            </div>
+          `;
+        }).join("");
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    // Triggers task list loading when agent selection changes
+    document.getElementById("task-agent").addEventListener("change", loadAgentTasks);
+
+    async function launchTaskDAG() {
+      const agentId = document.getElementById("task-agent").value;
+      const title = document.getElementById("task-title").value.trim();
+      const description = document.getElementById("task-desc").value.trim();
+
+      if (!title || !description) {
+        alert("Please fill in task title and description.");
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/agents/${agentId}/tasks/new`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, description })
+        });
+        if (!res.ok) throw new Error("Failed to create task");
+        const data = await res.json();
+        
+        // Reset inputs
+        document.getElementById("task-title").value = "";
+        document.getElementById("task-desc").value = "";
+
+        // Select the newly created task and load task list
+        await loadAgentTasks();
+        selectTaskDAG(data.taskId);
+      } catch (err) {
+        alert("Error launching task: " + err.message);
+      }
+    }
+
+    async function selectTaskDAG(taskId) {
+      activeMainTaskId = taskId;
+      activeSubTaskId = null; // reset subtask selection on parent change
+      
+      // Update task list item styling
+      const cards = document.querySelectorAll(".task-item-card");
+      cards.forEach(card => card.classList.remove("active"));
+      
+      // Load and show details
+      document.getElementById("task-detail-placeholder").style.display = "none";
+      document.getElementById("task-detail-content").style.display = "block";
+
+      await refreshTaskDetail();
+
+      // Set up/reset polling interval
+      if (taskPollInterval) {
+        clearInterval(taskPollInterval);
+      }
+      taskPollInterval = setInterval(() => {
+        if (document.getElementById("auto-refresh-logs").checked) {
+          refreshTaskDetail();
+        }
+      }, 2000);
+    }
+
+    async function refreshTaskDetail() {
+      if (!activeMainTaskId) return;
+
+      try {
+        // Fetch subtasks to draw DAG
+        const subRes = await fetch(`/api/tasks/${activeMainTaskId}/subtasks`);
+        if (!subRes.ok) throw new Error("Failed to fetch subtasks");
+        const subtasks = await subRes.json();
+
+        // Update detail panel title/desc/status
+        const detailTitle = document.getElementById("detail-task-title");
+        const detailDesc = document.getElementById("detail-task-desc");
+        const detailStatus = document.getElementById("detail-task-status");
+
+        // Renders nodes
+        const nodesContainer = document.getElementById("detail-dag-nodes");
+        if (subtasks.length === 0) {
+          detailStatus.className = "status-badge status-pending-badge";
+          detailStatus.innerText = "PLANNING / PENDING";
+          nodesContainer.innerHTML = `
+            <div style="font-size: 13px; color: var(--text-secondary); text-align: center; padding: 20px;">
+              Agent is deconstructing the goal and planning sub-task dependencies...
+            </div>
+          `;
+          
+          // Also fetch parent logs to show planning thoughts
+          await loadSubtaskLogs(activeMainTaskId);
+          return;
+        }
+
+        // We have subtasks, render nodes
+        let completedCount = 0;
+        let failedCount = 0;
+        
+        subtasks.forEach(s => {
+          if (s.status === "completed") completedCount++;
+          if (s.status === "failed") failedCount++;
+        });
+        
+        let parentStatus = "in_progress";
+        if (completedCount === subtasks.length) parentStatus = "completed";
+        else if (failedCount > 0) parentStatus = "failed";
+        
+        detailStatus.className = `status-badge status-${parentStatus}-badge`;
+        detailStatus.innerText = parentStatus.toUpperCase();
+
+        nodesContainer.innerHTML = subtasks.map(sub => {
+          const badgeClass = `status-${sub.status}-badge`;
+          const activeClass = sub.id === activeSubTaskId ? "active" : "";
+          
+          // Find dependency titles
+          const depTitles = sub.dependencies.map(depId => {
+            const match = subtasks.find(s => s.id === depId);
+            return match ? match.title : "unknown";
+          });
+          const depText = depTitles.length > 0 ? `<div class="task-dag-node-deps">Depends on: ${escapeHtml(depTitles.join(", "))}</div>` : "";
+
+          return `
+            <div class="task-dag-node status-${sub.status} ${activeClass}" onclick="selectSubTask(${sub.id}, '${escapeHtml(sub.title)}', '${escapeHtml(sub.description)}')">
+              <div class="task-dag-node-header">
+                <div class="task-dag-node-title">${escapeHtml(sub.title)}</div>
+                <span class="status-badge ${badgeClass}">${sub.status.toUpperCase()}</span>
+              </div>
+              <div class="task-dag-node-desc">${escapeHtml(sub.description)}</div>
+              ${depText}
+            </div>
+          `;
+        }).join("");
+
+        // If no subtask is active, default to the first in_progress or pending subtask, or show parent task logs
+        if (!activeSubTaskId && subtasks.length > 0) {
+          const firstActive = subtasks.find(s => s.status === "in_progress") || subtasks[0];
+          selectSubTask(firstActive.id, firstActive.title, firstActive.description);
+        } else if (activeSubTaskId) {
+          const exists = subtasks.some(s => s.id === activeSubTaskId);
+          if (!exists && subtasks.length > 0) {
+            selectSubTask(subtasks[0].id, subtasks[0].title, subtasks[0].description);
+          } else {
+            await loadSubtaskLogs(activeSubTaskId);
+          }
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function selectSubTask(subTaskId, title, desc) {
+      activeSubTaskId = subTaskId;
+      
+      // Update active styling
+      const nodes = document.querySelectorAll(".task-dag-node");
+      nodes.forEach(node => {
+        node.classList.remove("active");
+        if (node.innerHTML.includes(title)) {
+          node.classList.add("active");
+        }
+      });
+
+      // Load logs
+      loadSubtaskLogs(subTaskId);
+    }
+
+    async function loadSubtaskLogs(taskId) {
+      if (!taskId) return;
+      try {
+        const res = await fetch(`/api/tasks/${taskId}/logs`);
+        if (!res.ok) throw new Error("Failed to load logs");
+        const logs = await res.json();
+
+        const container = document.getElementById("detail-logs-container");
+        if (logs.length === 0) {
+          container.innerHTML = `<div style="font-size: 11px; color: var(--text-secondary); text-align: center; padding: 20px;">No execution steps logged yet.</div>`;
+          return;
+        }
+
+        container.innerHTML = logs.map(log => {
+          const cleanMessage = escapeHtml(log.message);
+          return `
+            <div class="task-log-entry log-${log.logType}">
+              <div style="font-weight: 700; margin-bottom: 2px;">${log.logType.toUpperCase()}</div>
+              <div>${cleanMessage}</div>
+            </div>
+          `;
+        }).join("");
+        
+        container.scrollTop = container.scrollHeight;
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    // Start Polling Loop
+    setInterval(pollStatus, 3000);
+    pollStatus();
+  </script>
+</body>
+</html>
